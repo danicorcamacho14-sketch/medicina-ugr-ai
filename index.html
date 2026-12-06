@@ -10,7 +10,7 @@ function nav(){document.getElementById('nav').innerHTML=subjects.map((s,i)=>`<bu
 function home(){if(busy)return;view='home';nav();main.innerHTML=`<div class="hero"><small>ESPACIO DE ESTUDIO · 1º MEDICINA</small><h1>Tu tutor personal de Medicina</h1><p>Elige una asignatura y pregunta lo que necesites entender.</p></div>${[0,1].map(n=>`<h2>${n+1}º semestre · 30 ECTS</h2><div class="grid">${subjects.slice(n*5,n*5+5).map((s,j)=>`<button class="tile" onclick="openSubject(${n*5+j})"><span class="symbol">${s[2]}</span><b>${esc(s[0])}</b><small>${s[1]} ECTS · Abrir tutor →</small></button>`).join('')}</div>`).join('')}<p><small>Bloques temáticos orientativos. Tutor académico, no clínico.</small></p>`}
 function openSubject(i){if(busy)return;current=i;let c=chats.find(c=>c.subject===i);if(c)openChat(c.id);else newChat()}
 function newChat(){if(busy)return;let c={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),subject:current,title:'Nueva conversación',messages:[]};chats.unshift(c);save();openChat(c.id)}
-function openChat(id){if(busy)return;pending=[];let c=chats.find(c=>c.id===id);if(!c)return;active=id;current=c.subject;view='chat';nav();let s=subjects[current];main.innerHTML=`<div class="chathead"><small>MEDICINA UGR AI / TUTOR PERSONAL</small><h2>${s[2]} ${esc(s[0])}</h2><div class="tools"><select id="topic"><option>Consulta general</option>${s[3].map(t=>`<option>${esc(t)}</option>`).join('')}</select><select id="level"><option>Explicación detallada</option><option>Explicación sencilla</option><option>Nivel de examen</option></select><button onclick="newChat()">＋ Nuevo chat</button><button onclick="deleteChat()">Eliminar chat</button><select aria-label="Historial" onchange="openChat(this.value)">${chats.filter(x=>x.subject===current).map(x=>`<option value="${x.id}" ${x.id===active?'selected':''}>${esc(x.title)}</option>`).join('')}</select></div></div><div id="chat" class="conversation" aria-live="polite"></div><div class="composer"><textarea id="question" rows="3" placeholder="Pregunta cualquier duda…"></textarea><div id="attachments"></div><div class="tools"><button onclick="document.getElementById('files').click()">＋ Archivos</button><button onclick="document.getElementById('camera').click()">📷 Cámara</button><input id="files" type="file" multiple accept="image/jpeg,image/png,image/webp,.pdf,.docx,.xlsx,.csv,.txt" hidden onchange="attach(this)"><input id="camera" type="file" accept="image/*" capture="environment" hidden onchange="attach(this)"><select id="mode" aria-label="Modelo"><option value="fast">IA rápida</option><option value="advanced">Razonamiento avanzado</option><option value="image">Crear imagen</option></select><button onclick="sessionStorage.removeItem('medai-password');alert('Se solicitará la contraseña al enviar.')">Acceso IA</button><span style="flex:1"></span><button class="primary" id="send" onclick="send()">Enviar ↑</button></div><small id="status" role="status"></small><small>La IA puede equivocarse. Contrasta la información con tus apuntes.</small></div>`;document.getElementById('question').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}});render()}
+function openChat(id){if(busy)return;pending=[];let c=chats.find(c=>c.id===id);if(!c)return;active=id;current=c.subject;view='chat';nav();let s=subjects[current];main.innerHTML=`<div class="chathead"><small>MEDICINA UGR AI / TUTOR PERSONAL</small><h2>${s[2]} ${esc(s[0])}</h2><div class="tools"><select id="topic"><option>Consulta general</option>${s[3].map(t=>`<option>${esc(t)}</option>`).join('')}</select><select id="level"><option>Explicación detallada</option><option>Explicación sencilla</option><option>Nivel de examen</option></select><button onclick="newChat()">＋ Nuevo chat</button><button onclick="deleteChat()">Eliminar chat</button><select aria-label="Historial" onchange="openChat(this.value)">${chats.filter(x=>x.subject===current).map(x=>`<option value="${x.id}" ${x.id===active?'selected':''}>${esc(x.title)}</option>`).join('')}</select></div></div><div id="chat" class="conversation" aria-live="polite"></div><div class="composer"><textarea id="question" rows="3" placeholder="Pregunta cualquier duda…"></textarea><div id="attachments"></div><div class="tools"><button onclick="document.getElementById('files').click()">＋ Archivos</button><button onclick="document.getElementById('camera').click()">📷 Cámara</button><input id="files" type="file" multiple accept="image/jpeg,image/png,image/webp,.pdf,.docx,.xlsx,.csv,.txt" hidden onchange="attach(this)"><input id="camera" type="file" accept="image/*" capture="environment" hidden onchange="attach(this)"><select id="mode" aria-label="Modelo"><option value="fast">IA rápida</option><option value="advanced">Razonamiento avanzado</option><option value="image">Crear imagen</option><option value="scientific_image">Buscar imagen científica</option></select><button onclick="sessionStorage.removeItem('medai-password');alert('Se solicitará la contraseña al enviar.')">Acceso IA</button><span style="flex:1"></span><button class="primary" id="send" onclick="send()">Enviar ↑</button></div><small id="status" role="status"></small><small>La IA puede equivocarse. Contrasta la información con tus apuntes.</small></div>`;document.getElementById('question').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}});render()}
 function deleteChat(){if(busy)return;if(confirm('¿Eliminar esta conversación?')){chats=chats.filter(c=>c.id!==active);save();openSubject(current)}}
 function format(t){
   if(!window.marked || !window.DOMPurify)return esc(t);
@@ -25,9 +25,98 @@ function format(t){
   return DOMPurify.sanitize(html,{USE_PROFILES:{html:true},FORBID_TAGS:['img','style','form','input','button','iframe'],FORBID_ATTR:['style']});
 }
 function renderMath(el){if(!window.renderMathInElement)return;el.querySelectorAll('.answer.markdown').forEach(node=>{try{renderMathInElement(node,{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\[',right:'\\]',display:true},{left:'\\(',right:'\\)',display:false},{left:'$',right:'$',display:false}],throwOnError:false,trust:false})}catch{}})}
-function render(){let el=document.getElementById('chat'),c=selected();if(view!=='chat'||!el||!c)return;el.innerHTML=c.messages.length?c.messages.map((m,i)=>`<article class="bubble ${m.role}"><small>${m.role==='user'?'TÚ':'✦ TUTOR IA'}</small><div class="answer ${m.role==='assistant'&&window.marked&&window.DOMPurify?'markdown':''}">${m.role==='assistant'?format(m.content):esc(m.content)}</div>${m.image&&/^[A-Za-z0-9+/=]+$/.test(m.image)?`<img style="max-width:100%;border-radius:12px" src="data:image/jpeg;base64,${m.image}" alt="Imagen generada"><a download="imagen-ia.jpg" href="data:image/jpeg;base64,${m.image}">Guardar imagen</a>`:''}${m.role==='assistant'?`<button class="copy" onclick="copyAnswer(${i})">Copiar respuesta</button>`:''}</article>`).join(''):`<div class="welcome"><h1>¿Qué quieres entender hoy?</h1><p>Pregunta cualquier concepto, ejercicio o duda de ${esc(subjects[current][0])}.</p><div class="tools"><button onclick="suggest('Explícame paso a paso ') ">Explicar concepto</button><button onclick="suggest('Compara ') ">Comparar conceptos</button><button onclick="suggest('Ayúdame a resolver esta pregunta: ') ">Resolver pregunta</button></div></div>`;renderMath(el);document.getElementById('send').disabled=busy;el.scrollTop=el.scrollHeight}
+
+function renderScientificImages(images){
+
+ if(!Array.isArray(images)||!images.length)return '';
+
+ function safeUrl(value){
+  try{
+   const url=new URL(value);
+
+   if(
+    url.protocol==='https:' &&
+    (
+     url.hostname==='wikimedia.org' ||
+     url.hostname.endsWith('.wikimedia.org') ||
+     url.hostname==='creativecommons.org'
+    )
+   ){
+    return esc(url.href);
+   }
+  }catch(e){}
+
+  return '';
+ }
+
+ return `
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:16px;margin:20px 0">
+
+ ${images.slice(0,6).map(item=>{
+
+  if(!item)return '';
+
+  const image=safeUrl(item.image);
+  const source=safeUrl(item.source);
+  const original=safeUrl(item.original);
+  const licenseUrl=safeUrl(item.licenseUrl);
+
+  if(!image||!source)return '';
+
+  return `
+   <div style="border:1px solid #aab9cd;border-radius:12px;padding:14px;overflow:hidden">
+
+    <a href="${source}" target="_blank" rel="noopener noreferrer">
+
+     <img
+      src="${image}"
+      alt="${esc(item.title||'Imagen científica')}"
+      loading="lazy"
+      style="width:100%;height:230px;object-fit:contain;background:white;border-radius:8px"
+     >
+
+    </a>
+
+    <p><strong>${esc(item.title||'Imagen científica')}</strong></p>
+
+    <small>
+     Autor: ${esc(item.author||'Consultar fuente')}
+    </small>
+
+    <p>
+     <small>
+      Licencia:
+      ${licenseUrl
+       ? `<a href="${licenseUrl}" target="_blank" rel="noopener noreferrer">${esc(item.license||'Consultar')}</a>`
+       : esc(item.license||'Consultar fuente')
+      }
+     </small>
+    </p>
+
+    <div style="display:flex;gap:12px;flex-wrap:wrap">
+
+     <a href="${source}" target="_blank" rel="noopener noreferrer">
+      Ver fuente
+     </a>
+
+     ${original
+      ? `<a href="${original}" target="_blank" rel="noopener noreferrer">Ampliar imagen</a>`
+      : ''
+     }
+
+    </div>
+
+   </div>
+  `;
+
+ }).join('')}
+
+ </div>`;
+}
+
+  function render(){let el=document.getElementById('chat'),c=selected();if(view!=='chat'||!el||!c)return;el.innerHTML=c.messages.length?c.messages.map((m,i)=>`<article class="bubble ${m.role}"><small>${m.role==='user'?'TÚ':'✦ TUTOR IA'}</small><div class="answer ${m.role==='assistant'&&window.marked&&window.DOMPurify?'markdown':''}">${m.role==='assistant'?format(m.content):esc(m.content)}</div>${m.image&&/^[A-Za-z0-9+/=]+$/.test(m.image)?`<img style="max-width:100%;border-radius:12px" src="data:image/jpeg;base64,${m.image}" alt="Imagen generada"><a download="imagen-ia.jpg" href="data:image/jpeg;base64,${m.image}">Guardar imagen</a>`:''}${renderScientificImages(m.images)}${m.role==='assistant'?`<button class="copy" onclick="copyAnswer(${i})">Copiar respuesta</button>`:''}</article>`).join(''):`<div class="welcome"><h1>¿Qué quieres entender hoy?</h1><p>Pregunta cualquier concepto, ejercicio o duda de ${esc(subjects[current][0])}.</p><div class="tools"><button onclick="suggest('Explícame paso a paso ') ">Explicar concepto</button><button onclick="suggest('Compara ') ">Comparar conceptos</button><button onclick="suggest('Ayúdame a resolver esta pregunta: ') ">Resolver pregunta</button></div></div>`;renderMath(el);document.getElementById('send').disabled=busy;el.scrollTop=el.scrollHeight}
 function suggest(t){let q=document.getElementById('question');q.value=t;q.focus()}async function copyAnswer(i){try{await navigator.clipboard.writeText(selected().messages[i].content)}catch{alert('No se pudo copiar. Selecciona el texto manualmente.')}}
 let pending=[];
 function showFiles(){document.getElementById("attachments").innerHTML=pending.map((f,i)=>`<button onclick="pending.splice(${i},1);showFiles()">${esc(f.name)} ×</button>`).join(" ")}
 async function attach(input){if(busy)return;const id=active;try{for(const f of input.files){if(f.size>3000000)throw Error("Máximo 3 MB por archivo");let item={name:f.name,type:f.type};if(/\.docx$/i.test(f.name)){item.text=(await mammoth.extractRawText({arrayBuffer:await f.arrayBuffer()})).value}else if(/\.xlsx$/i.test(f.name)){let w=XLSX.read(await f.arrayBuffer());item.text=w.SheetNames.map(n=>n+"\n"+XLSX.utils.sheet_to_csv(w.Sheets[n])).join("\n")}else if(/\.(txt|csv)$/i.test(f.name)){item.text=await f.text()}else{if(!["application/pdf","image/jpeg","image/png","image/webp"].includes(f.type))throw Error("Formato no compatible");item.data=await new Promise((ok,no)=>{let r=new FileReader();r.onload=()=>ok(r.result.split(",")[1]);r.onerror=no;r.readAsDataURL(f)})}if(active!==id)return;if(JSON.stringify([...pending,item]).length>3900000)throw Error("Límite total de archivos alcanzado");pending.push(item);showFiles()}}catch(e){alert(e.message)}finally{input.value=""}}
-async function send(){if(busy)return;let c=selected(),q=document.getElementById('question'),v=q.value.trim();if(!v&&!pending.length)return;if(!v)v="Analiza los archivos adjuntos";if(location.protocol==='file:'){document.getElementById('status').textContent='Vista local: publica el proyecto en Netlify y configura la API para activar el tutor.';return}let password=sessionStorage.getItem('medai-password');if(!password){password=prompt('Contraseña privada de acceso al tutor');if(!password)return;sessionStorage.setItem('medai-password',password)}let topic=document.getElementById('topic').value,level=document.getElementById('level').value;let mode=document.getElementById('mode').value,files=pending.slice();if(mode==='image'&&files.length){alert('La generación de imágenes funciona a partir de texto; retira los adjuntos.');return}busy=true;q.value='';c.messages.push({role:'user',content:v});if(c.messages.length===1)c.title=v.slice(0,55);save();nav();render();document.getElementById('status').textContent='El tutor está preparando la respuesta…';let error='';try{let r=await fetch('/.netlify/functions/chat',{method:'POST',headers:{'Content-Type':'application/json','x-app-password':password},body:JSON.stringify({subject:subjects[c.subject][0],topic,level,mode,files,messages:c.messages.slice(-30)})});let type=r.headers.get('content-type')||'';if(!r.ok){if(r.status===401)sessionStorage.removeItem('medai-password');let d=type.includes('application/json')?await r.json():{};throw Error(d.error||`Error de conexión (${r.status})`)}if(type.includes('application/x-ndjson')){let reader=r.body.getReader(),decoder=new TextDecoder(),buffer='',complete=false;let assistant={role:'assistant',content:''};let last=0;function consume(line){if(!line.trim())return;let d=JSON.parse(line);if(d.error)throw Error(d.error);if(d.delta){if(!assistant.content)c.messages.push(assistant);assistant.content+=d.delta;if(Date.now()-last>100){render();last=Date.now()}document.getElementById('status').textContent='El tutor está respondiendo…'}if(d.done)complete=true}while(true){let {done,value}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});let lines=buffer.split('\n');buffer=lines.pop();for(let line of lines)consume(line)}buffer+=decoder.decode();if(buffer.trim())consume(buffer);if(!complete||!assistant.content)throw Error('La conexión se interrumpió antes de completar la respuesta.')}else{if(!type.includes('application/json'))throw Error('Respuesta inesperada del servidor');let d=await r.json();if(!d.answer)throw Error(d.error||'No se recibió respuesta');c.messages.push({role:'assistant',content:d.answer,image:d.image})}pending=[];showFiles();save()}catch(e){error=e.message;if(c.messages.at(-1)?.role==='assistant'){c.messages.at(-1).content+='\n\n*Respuesta interrumpida. Puedes pedirme que continúe.*';pending=[];showFiles();save();v=''}else{c.messages.pop();save()}}finally{busy=false;if(view==='chat'){render();if(active===c.id){document.getElementById('status').textContent=error;if(error)document.getElementById('question').value=v}}}}home();</script></html>
+async function send(){if(busy)return;let c=selected(),q=document.getElementById('question'),v=q.value.trim();if(!v&&!pending.length)return;if(!v)v="Analiza los archivos adjuntos";if(location.protocol==='file:'){document.getElementById('status').textContent='Vista local: publica el proyecto en Netlify y configura la API para activar el tutor.';return}let password=sessionStorage.getItem('medai-password');if(!password){password=prompt('Contraseña privada de acceso al tutor');if(!password)return;sessionStorage.setItem('medai-password',password)}let topic=document.getElementById('topic').value,level=document.getElementById('level').value;let mode=document.getElementById('mode').value,files=pending.slice();if(mode==='image'&&files.length){alert('La generación de imágenes funciona a partir de texto; retira los adjuntos.');return}busy=true;q.value='';c.messages.push({role:'user',content:v});if(c.messages.length===1)c.title=v.slice(0,55);save();nav();render();document.getElementById('status').textContent='El tutor está preparando la respuesta…';let error='';try{let r=await fetch('/.netlify/functions/chat',{method:'POST',headers:{'Content-Type':'application/json','x-app-password':password},body:JSON.stringify({subject:subjects[c.subject][0],topic,level,mode,files,messages:c.messages.slice(-30)})});let type=r.headers.get('content-type')||'';if(!r.ok){if(r.status===401)sessionStorage.removeItem('medai-password');let d=type.includes('application/json')?await r.json():{};throw Error(d.error||`Error de conexión (${r.status})`)}if(type.includes('application/x-ndjson')){let reader=r.body.getReader(),decoder=new TextDecoder(),buffer='',complete=false;let assistant={role:'assistant',content:''};let last=0;function consume(line){if(!line.trim())return;let d=JSON.parse(line);if(d.error)throw Error(d.error);if(d.delta){if(!assistant.content)c.messages.push(assistant);assistant.content+=d.delta;if(Date.now()-last>100){render();last=Date.now()}document.getElementById('status').textContent='El tutor está respondiendo…'}if(d.done)complete=true}while(true){let {done,value}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});let lines=buffer.split('\n');buffer=lines.pop();for(let line of lines)consume(line)}buffer+=decoder.decode();if(buffer.trim())consume(buffer);if(!complete||!assistant.content)throw Error('La conexión se interrumpió antes de completar la respuesta.')}else{if(!type.includes('application/json'))throw Error('Respuesta inesperada del servidor');let d=await r.json();if(!d.answer)throw Error(d.error||'No se recibió respuesta');c.messages.push({role:'assistant',content:d.answer,image:d.image,images:d.images})}pending=[];showFiles();save()}catch(e){error=e.message;if(c.messages.at(-1)?.role==='assistant'){c.messages.at(-1).content+='\n\n*Respuesta interrumpida. Puedes pedirme que continúe.*';pending=[];showFiles();save();v=''}else{c.messages.pop();save()}}finally{busy=false;if(view==='chat'){render();if(active===c.id){document.getElementById('status').textContent=error;if(error)document.getElementById('question').value=v}}}}home();</script></html>
