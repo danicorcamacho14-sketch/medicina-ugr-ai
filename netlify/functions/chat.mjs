@@ -8,12 +8,129 @@ export default async function(req){
  try{
  const raw=await req.text();if(raw.length>4_500_000)return reply({error:'Archivos demasiado grandes'},413);
  const p=JSON.parse(raw); const messages=p.messages||[];if(!Array.isArray(messages)||!messages.length)return reply({error:'Falta la pregunta'},400);
- if(p.mode==='image'){
- if(!env.CF_ACCOUNT_ID||!env.CF_API_TOKEN)return reply({error:'Configura CF_ACCOUNT_ID y CF_API_TOKEN para crear imágenes'},503);
- const r=await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CF_ACCOUNT_ID)}/ai/run/@cf/black-forest-labs/flux-1-schnell`,{method:'POST',headers:{Authorization:`Bearer ${env.CF_API_TOKEN}`,'Content-Type':'application/json'},body:JSON.stringify({prompt:String(messages.at(-1).content).slice(0,2000),steps:4})});
- if(!r.ok)return reply({error:`Generación no disponible (${r.status}). Revisa cuota y configuración.`},502);
- const d=await r.json();if(!d.result?.image)return reply({error:'No se recibió una imagen'},502);return reply({answer:'Imagen generada por IA. Si es anatómica, comprueba su exactitud.',image:d.result.image});
+ 
+if(p.mode==='image'){
+ if(!env.CF_ACCOUNT_ID||!env.CF_API_TOKEN){
+  return reply({error:'Configura CF_ACCOUNT_ID y CF_API_TOKEN para crear imágenes'},503);
  }
+
+ const originalPrompt=String(messages.at(-1).content||'').trim().slice(0,2000);
+
+ if(!originalPrompt){
+  return reply({error:'Describe la imagen que quieres crear'},400);
+ }
+
+ let imagePrompt=originalPrompt;
+ let optimized=false;
+
+ // GEMINI: interpretar y mejorar las instrucciones
+ if(env.GEMINI_API_KEY){
+  try{
+   const promptModel=(env.GEMINI_MODEL||'gemini-3.5-flash-lite').replace(/^models\//,'');
+
+   const promptResponse=await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(promptModel)}:generateContent`,
+    {
+     method:'POST',
+     signal:AbortSignal.timeout(8000),
+     headers:{
+      'Content-Type':'application/json',
+      'x-goog-api-key':env.GEMINI_API_KEY
+     },
+     body:JSON.stringify({
+      systemInstruction:{
+       parts:[{
+        text:`You are an expert scientific illustrator and medical anatomy specialist.
+
+Transform the user's request into a precise English image generation prompt.
+
+Requirements:
+- Preserve the exact intention of the user.
+- Prioritize scientific and anatomical accuracy.
+- Specify the correct anatomical orientation.
+- Distinguish external views from internal cross-sections.
+- Describe the spatial relationships between structures.
+- Include all requested anatomical structures.
+- Use medically appropriate proportions and colors.
+- Avoid invented structures and unnecessary decorative elements.
+- For internal anatomy, explicitly describe exposed cavities and cut surfaces.
+- If labels are requested, preserve their requested language.
+- For medical illustrations, prefer a clean academic textbook style.
+- For non-medical requests, preserve the requested style and subject.
+- Return only the optimized image prompt, without explanations or Markdown.`
+       }]
+      },
+      contents:[{
+       role:'user',
+       parts:[{text:originalPrompt}]
+      }],
+      generationConfig:{
+       maxOutputTokens:2048,
+       temperature:0.3
+      }
+     })
+    }
+   );
+
+   if(promptResponse.ok){
+    const promptData=await promptResponse.json();
+
+    const improvedPrompt=promptData.candidates?.[0]?.content?.parts
+     ?.filter(part=>!part.thought&&typeof part.text==='string')
+     .map(part=>part.text)
+     .join(' ')
+     .trim();
+
+    if(improvedPrompt){
+     imagePrompt=improvedPrompt.slice(0,4000);
+     optimized=true;
+    }
+   }
+  }catch(e){
+   console.warn('Optimización de imagen no disponible:',e.name);
+  }
+ }
+
+ // CLOUDFLARE: generar imagen con FLUX.2 Klein 4B
+ const form=new FormData();
+
+ form.append('prompt',imagePrompt);
+ form.append('width','1024');
+ form.append('height','1024');
+
+ const r=await fetch(
+  `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CF_ACCOUNT_ID)}/ai/run/@cf/black-forest-labs/flux-2-klein-4b`,
+  {
+   method:'POST',
+   signal:AbortSignal.timeout(40000),
+   headers:{
+    Authorization:`Bearer ${env.CF_API_TOKEN}`
+   },
+   body:form
+  }
+ );
+
+ if(!r.ok){
+  console.error('Cloudflare FLUX.2:',r.status);
+  return reply({
+   error:`Generación no disponible (${r.status}). Revisa cuota y configuración.`
+  },502);
+ }
+
+ const d=await r.json();
+
+ if(!d.result?.image){
+  return reply({error:'No se recibió una imagen'},502);
+ }
+
+ return reply({
+  answer:optimized
+   ?'Imagen generada con FLUX.2 y optimización previa de Gemini. Comprueba su exactitud científica.'
+   :'Imagen generada con FLUX.2. Comprueba su exactitud científica.',
+  image:d.result.image
+ });
+}
+
  if(!env.GEMINI_API_KEY)return reply({error:'Configura GEMINI_API_KEY'},503);
  const model=p.mode==='advanced'?(env.GEMINI_ADVANCED_MODEL||env.GEMINI_MODEL||'gemini-3.8-flash'):(env.GEMINI_MODEL||'gemini-3.5-flash-lite');
  const contents=messages.slice(-20).map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:String(m.content||'').slice(0,100000)}]}));
