@@ -54,8 +54,13 @@ Requirements:
 - Use medically appropriate proportions and colors.
 - Avoid invented structures and unnecessary decorative elements.
 - For internal anatomy, explicitly describe exposed cavities and cut surfaces.
-- If labels are requested, preserve their requested language.
-- For medical illustrations, prefer a clean academic textbook style.
+- Never render text, letters, numbers, labels, captions or annotations inside the image.
+- Do not draw annotation arrows or leader lines.
+- If the user requests labels, generate a clean unlabeled illustration suitable for adding labels programmatically afterwards.
+- For medical illustrations, use a professional academic anatomy atlas style.
+- Prioritize anatomical correctness over artistic appearance.
+- Ensure all requested anatomical structures are clearly distinguishable.
+- Use a pure white background unless the user requests otherwise.
 - For non-medical requests, preserve the requested style and subject.
 - Return only the optimized image prompt, without explanations or Markdown.`
        }]
