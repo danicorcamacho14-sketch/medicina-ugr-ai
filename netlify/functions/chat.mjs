@@ -128,10 +128,136 @@ Requirements:
   return reply({error:'No se recibió una imagen'},502);
  }
 
+ let scientificReview = '';
+
+ if(env.GEMINI_API_KEY){
+  try{
+   const reviewModel = (
+    env.GEMINI_MODEL || 'gemini-3.5-flash-lite'
+   ).replace(/^models\//,'');
+
+   const imageData = d.result.image.replace(
+    /^data:image\/[^;]+;base64,/,''
+   );
+
+   const bytes = Buffer.from(imageData,'base64');
+
+   let mimeType;
+
+   if(bytes[0]===0xFF && bytes[1]===0xD8){
+    mimeType='image/jpeg';
+   }else if(bytes.subarray(0,8).equals(
+    Buffer.from([137,80,78,71,13,10,26,10])
+   )){
+    mimeType='image/png';
+   }else if(
+    bytes.toString('ascii',0,4)==='RIFF' &&
+    bytes.toString('ascii',8,12)==='WEBP'
+   ){
+    mimeType='image/webp';
+   }else{
+    throw new Error('Formato de imagen no reconocido');
+   }
+
+   const reviewResponse = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(reviewModel)}:generateContent`,
+    {
+     method:'POST',
+     signal:AbortSignal.timeout(10000),
+     headers:{
+      'Content-Type':'application/json',
+      'x-goog-api-key':env.GEMINI_API_KEY
+     },
+     body:JSON.stringify({
+      systemInstruction:{
+       parts:[{
+        text:`Eres un profesor universitario de Medicina especializado en la revisión de ilustraciones científicas.
+
+Analiza rigurosamente la imagen generada y compárala con la solicitud original.
+
+Comprueba:
+- Exactitud científica y anatómica.
+- Orientación y proporciones.
+- Relaciones espaciales.
+- Presencia de las estructuras solicitadas.
+- Estructuras inexistentes o incorrectas.
+- Coherencia de colores y representación.
+- Fidelidad a las instrucciones del usuario.
+
+No confundas calidad artística con exactitud científica.
+No inventes detalles que no puedas identificar.
+Reconoce cualquier incertidumbre.
+
+Clasifica la imagen en una de estas categorías:
+1. SIN ERRORES EVIDENTES.
+2. PARCIALMENTE CORRECTA.
+3. INCORRECTA.
+
+Explica brevemente los errores y las correcciones necesarias.
+
+Responde en español, utilizando Markdown y terminología universitaria.`
+       }]
+      },
+      contents:[{
+       role:'user',
+       parts:[
+        {
+         text:`Solicitud original: ${originalPrompt}`
+        },
+        {
+         inlineData:{
+          mimeType,
+          data:imageData
+         }
+        }
+       ]
+      }],
+      generationConfig:{
+       maxOutputTokens:2048,
+       temperature:0.1
+      }
+     })
+    }
+   );
+
+   if(reviewResponse.ok){
+    const reviewData=await reviewResponse.json();
+
+    scientificReview=
+     reviewData.candidates?.[0]?.content?.parts
+      ?.filter(part=>
+       !part.thought &&
+       typeof part.text==='string'
+      )
+      .map(part=>part.text)
+      .join('\n')
+      .trim() || '';
+   }else{
+    console.warn(
+     'Error revisión Gemini:',
+     reviewResponse.status
+    );
+   }
+
+  }catch(e){
+   console.warn(
+    'Revisión científica no disponible:',
+    e.name
+   );
+  }
+ }
+
  return reply({
-  answer:optimized
-   ?'Imagen generada con FLUX.2 y optimización previa de Gemini. Comprueba su exactitud científica.'
-   :'Imagen generada con FLUX.2. Comprueba su exactitud científica.',
+  answer:
+   'Imagen generada con FLUX.2.' +
+   (optimized
+    ? ' Instrucciones optimizadas con Gemini.'
+    : '') +
+   (scientificReview
+    ? '\n\n**Revisión científica de Gemini:**\n\n' +
+      scientificReview
+    : '\n\nNo se ha podido realizar la revisión científica automática.') +
+   '\n\nContrasta la imagen con tus apuntes.',
   image:d.result.image
  });
 }
