@@ -9,6 +9,208 @@ export default async function(req){
  const raw=await req.text();if(raw.length>4_500_000)return reply({error:'Archivos demasiado grandes'},413);
  const p=JSON.parse(raw); const messages=p.messages||[];if(!Array.isArray(messages)||!messages.length)return reply({error:'Falta la pregunta'},400);
  
+
+if(p.mode==='scientific_image'){
+
+ const originalQuery = String(
+  messages.at(-1).content || ''
+ ).trim().slice(0,2000);
+
+ if(!originalQuery){
+  return reply({
+   error:'Describe la imagen científica que buscas'
+  },400);
+ }
+
+ let searchQuery = originalQuery;
+
+ // GEMINI: optimizar búsqueda científica
+
+ if(env.GEMINI_API_KEY){
+  try{
+
+   const searchModel = (
+    env.GEMINI_MODEL || 'gemini-3.5-flash-lite'
+   ).replace(/^models\//,'');
+
+   const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(searchModel)}:generateContent`,
+    {
+     method:'POST',
+     signal:AbortSignal.timeout(8000),
+     headers:{
+      'Content-Type':'application/json',
+      'x-goog-api-key':env.GEMINI_API_KEY
+     },
+     body:JSON.stringify({
+      systemInstruction:{
+       parts:[{
+        text:`You are a specialist in medical and scientific image retrieval.
+
+Convert the user's request into concise English search terms suitable for Wikimedia Commons.
+
+Use precise scientific terminology.
+Preserve anatomical orientation and requested structures.
+Prefer terms used in academic textbooks and anatomy atlases.
+Return only the search terms, without explanations.`
+       }]
+      },
+      contents:[{
+       role:'user',
+       parts:[{text:originalQuery}]
+      }],
+      generationConfig:{
+       maxOutputTokens:256,
+       temperature:0.1
+      }
+     })
+    }
+   );
+
+   if(response.ok){
+
+    const data = await response.json();
+
+    const optimizedQuery =
+     data.candidates?.[0]?.content?.parts
+      ?.filter(part=>
+       !part.thought &&
+       typeof part.text==='string'
+      )
+      .map(part=>part.text)
+      .join(' ')
+      .trim();
+
+    if(optimizedQuery){
+     searchQuery = optimizedQuery.slice(0,300);
+    }
+   }
+
+  }catch(e){
+   console.warn(
+    'Optimización de búsqueda no disponible:',
+    e.name
+   );
+  }
+ }
+
+ // WIKIMEDIA COMMONS: búsqueda de imágenes reales
+
+ try{
+
+  const params = new URLSearchParams({
+   action:'query',
+   generator:'search',
+   gsrsearch:searchQuery,
+   gsrnamespace:'6',
+   gsrlimit:'15',
+   prop:'imageinfo',
+   iiprop:'url|mime|extmetadata',
+   iiurlwidth:'1000',
+   format:'json',
+   formatversion:'2'
+  });
+
+  const response = await fetch(
+   `https://commons.wikimedia.org/w/api.php?${params}`,
+   {
+    signal:AbortSignal.timeout(12000),
+    headers:{
+     'User-Agent':'MedicinaUGRAI/1.0 (https://medicina-ugr-ai.netlify.app)',
+     Accept:'application/json'
+    }
+   }
+  );
+
+  if(!response.ok){
+   throw new Error(
+    `Wikimedia no disponible (${response.status})`
+   );
+  }
+
+  const data = await response.json();
+
+  if(data.error){
+   throw new Error('Error en la búsqueda');
+  }
+
+  const pages = data.query?.pages || [];
+
+  const cleanText = value => String(value || '')
+   .replace(/<[^>]*>/g,' ')
+   .replace(/\s+/g,' ')
+   .trim();
+
+  const images = pages
+   .sort((a,b)=>
+    (a.index ?? 999) - (b.index ?? 999)
+   )
+   .map(page=>{
+
+    const info = page.imageinfo?.[0];
+
+    if(!info)return null;
+
+    const meta = info.extmetadata || {};
+
+    return {
+     title:page.title.replace(/^File:/,''),
+     image:info.thumburl || info.url,
+     original:info.url,
+     source:info.descriptionurl,
+     mime:info.mime,
+     author:cleanText(meta.Artist?.value),
+     license:cleanText(meta.LicenseShortName?.value),
+     licenseUrl:meta.LicenseUrl?.value || '',
+     description:cleanText(
+      meta.ImageDescription?.value
+     ).slice(0,600)
+    };
+
+   })
+   .filter(item=>
+    item &&
+    item.image &&
+    item.source &&
+    item.license &&
+    [
+     'image/jpeg',
+     'image/png',
+     'image/svg+xml',
+     'image/webp'
+    ].includes(item.mime)
+   )
+   .slice(0,6);
+
+  if(!images.length){
+   return reply({
+    answer:'No se han encontrado imágenes científicas para esta búsqueda. Prueba con términos más concretos.',
+    images:[]
+   });
+  }
+
+  return reply({
+   answer:
+    '**Imágenes científicas de Wikimedia Commons**' +
+    '\n\nResultados encontrados para: ' +
+    originalQuery +
+    '\n\nConsulta la fuente, el autor y la licencia de cada imagen. Contrasta su exactitud científica con tus apuntes.',
+   images
+  });
+
+ }catch(e){
+
+  console.warn(
+   'Error búsqueda científica:',
+   e.name
+  );
+
+  return reply({
+   error:'No se pudo completar la búsqueda de imágenes científicas.'
+  },502);
+
+ }
+}
 if(p.mode==='image'){
  if(!env.CF_ACCOUNT_ID||!env.CF_API_TOKEN){
   return reply({error:'Configura CF_ACCOUNT_ID y CF_API_TOKEN para crear imágenes'},503);
