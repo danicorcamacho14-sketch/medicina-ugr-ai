@@ -96,47 +96,69 @@ Requirements:
   }
  }
 
- // CLOUDFLARE: generar imagen con FLUX.2 Klein 4B
- const form=new FormData();
+  // CLOUDFLARE: generación y autocorrección de imágenes
 
- form.append('prompt',imagePrompt);
- form.append('width','1024');
- form.append('height','1024');
+ const deadline = Date.now() + 42000;
 
- const r=await fetch(
-  `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CF_ACCOUNT_ID)}/ai/run/@cf/black-forest-labs/flux-2-klein-4b`,
-  {
-   method:'POST',
-   signal:AbortSignal.timeout(40000),
-   headers:{
-    Authorization:`Bearer ${env.CF_API_TOKEN}`
-   },
-   body:form
+ async function generateImage(prompt){
+  const remaining = deadline - Date.now();
+
+  if(remaining < 1000){
+   throw new Error('Tiempo de generación agotado');
   }
- );
 
- if(!r.ok){
-  console.error('Cloudflare FLUX.2:',r.status);
-  return reply({
-   error:`Generación no disponible (${r.status}). Revisa cuota y configuración.`
-  },502);
+  const form = new FormData();
+
+  form.append('prompt',prompt);
+  form.append('width','1024');
+  form.append('height','1024');
+
+  const response = await fetch(
+   `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CF_ACCOUNT_ID)}/ai/run/@cf/black-forest-labs/flux-2-klein-4b`,
+   {
+    method:'POST',
+    signal:AbortSignal.timeout(
+     Math.min(22000,remaining)
+    ),
+    headers:{
+     Authorization:`Bearer ${env.CF_API_TOKEN}`
+    },
+    body:form
+   }
+  );
+
+  if(!response.ok){
+   throw new Error(
+    `Error de generación (${response.status})`
+   );
+  }
+
+  const data = await response.json();
+
+  if(!data.result?.image){
+   throw new Error('No se recibió una imagen');
+  }
+
+  return data.result.image;
  }
 
- const d=await r.json();
+ // GEMINI: revisión científica estructurada
 
- if(!d.result?.image){
-  return reply({error:'No se recibió una imagen'},502);
- }
+ async function reviewImage(image){
 
- let scientificReview = '';
+  if(!env.GEMINI_API_KEY)return null;
 
- if(env.GEMINI_API_KEY){
   try{
+
+   const remaining = deadline - Date.now();
+
+   if(remaining < 1000)return null;
+
    const reviewModel = (
     env.GEMINI_MODEL || 'gemini-3.5-flash-lite'
    ).replace(/^models\//,'');
 
-   const imageData = d.result.image.replace(
+   const imageData = image.replace(
     /^data:image\/[^;]+;base64,/,''
    );
 
@@ -156,14 +178,16 @@ Requirements:
    ){
     mimeType='image/webp';
    }else{
-    throw new Error('Formato de imagen no reconocido');
+    return null;
    }
 
-   const reviewResponse = await fetch(
+   const response = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(reviewModel)}:generateContent`,
     {
      method:'POST',
-     signal:AbortSignal.timeout(10000),
+     signal:AbortSignal.timeout(
+      Math.min(10000,remaining)
+     ),
      headers:{
       'Content-Type':'application/json',
       'x-goog-api-key':env.GEMINI_API_KEY
@@ -171,31 +195,44 @@ Requirements:
      body:JSON.stringify({
       systemInstruction:{
        parts:[{
-        text:`Eres un profesor universitario de Medicina especializado en la revisión de ilustraciones científicas.
+        text:`Eres un experto universitario en Medicina y revisión de ilustraciones científicas.
 
-Analiza rigurosamente la imagen generada y compárala con la solicitud original.
+Analiza la imagen y compárala con la petición original.
 
-Comprueba:
+Comprueba rigurosamente:
 - Exactitud científica y anatómica.
 - Orientación y proporciones.
 - Relaciones espaciales.
 - Presencia de las estructuras solicitadas.
-- Estructuras inexistentes o incorrectas.
-- Coherencia de colores y representación.
-- Fidelidad a las instrucciones del usuario.
+- Estructuras inventadas o incorrectas.
+- Coherencia de colores.
+- Fidelidad a las instrucciones.
 
 No confundas calidad artística con exactitud científica.
-No inventes detalles que no puedas identificar.
+No inventes errores que no puedas observar.
 Reconoce cualquier incertidumbre.
 
-Clasifica la imagen en una de estas categorías:
-1. SIN ERRORES EVIDENTES.
-2. PARCIALMENTE CORRECTA.
-3. INCORRECTA.
+Clasifica la imagen:
+1 = Sin errores evidentes.
+2 = Parcialmente correcta.
+3 = Incorrecta.
 
-Explica brevemente los errores y las correcciones necesarias.
+Asigna una puntuación de 0 a 100 basada en la exactitud científica y la fidelidad a la solicitud.
 
-Responde en español, utilizando Markdown y terminología universitaria.`
+Redacta instrucciones precisas en inglés para corregir los errores mediante una nueva generación.
+
+Las instrucciones deben describir cómo representar correctamente las estructuras, no limitarse a mencionar los errores.
+
+Devuelve exclusivamente un objeto JSON con esta estructura:
+
+{
+ "classification": 1,
+ "score": 90,
+ "review": "Evaluación científica en español",
+ "corrections": "Instrucciones de corrección en inglés"
+}
+
+No utilices bloques Markdown alrededor del JSON.`
        }]
       },
       contents:[{
@@ -214,54 +251,187 @@ Responde en español, utilizando Markdown y terminología universitaria.`
       }],
       generationConfig:{
        maxOutputTokens:2048,
-       temperature:0.1
+       temperature:0.1,
+       responseMimeType:'application/json'
       }
      })
     }
    );
 
-   if(reviewResponse.ok){
-    const reviewData=await reviewResponse.json();
-
-    scientificReview=
-     reviewData.candidates?.[0]?.content?.parts
-      ?.filter(part=>
-       !part.thought &&
-       typeof part.text==='string'
-      )
-      .map(part=>part.text)
-      .join('\n')
-      .trim() || '';
-   }else{
+   if(!response.ok){
     console.warn(
      'Error revisión Gemini:',
-     reviewResponse.status
+     response.status
     );
+    return null;
    }
+
+   const data = await response.json();
+
+   const text = data.candidates?.[0]?.content?.parts
+    ?.filter(part=>
+     !part.thought &&
+     typeof part.text==='string'
+    )
+    .map(part=>part.text)
+    .join('')
+    .trim();
+
+   if(!text)return null;
+
+   const result = JSON.parse(text);
+
+   if(
+    ![1,2,3].includes(result.classification) ||
+    !Number.isFinite(result.score) ||
+    result.score < 0 ||
+    result.score > 100 ||
+    typeof result.review !== 'string' ||
+    typeof result.corrections !== 'string'
+   ){
+    return null;
+   }
+
+   return result;
 
   }catch(e){
    console.warn(
     'Revisión científica no disponible:',
     e.name
    );
+   return null;
   }
  }
 
- return reply({
-  answer:
-   'Imagen generada con FLUX.2.' +
-   (optimized
-    ? ' Instrucciones optimizadas con Gemini.'
-    : '') +
-   (scientificReview
-    ? '\n\n**Revisión científica de Gemini:**\n\n' +
-      scientificReview
-    : '\n\nNo se ha podido realizar la revisión científica automática.') +
-   '\n\nContrasta la imagen con tus apuntes.',
-  image:d.result.image
- });
-}
+ // PRIMERA GENERACIÓN
 
+ let finalImage;
+
+ try{
+  finalImage = await generateImage(imagePrompt);
+ }catch(e){
+  return reply({
+   error:'No se pudo generar la imagen. Revisa la cuota y la configuración.'
+  },502);
+ }
+
+ let finalReview = await reviewImage(finalImage);
+
+ let regenerated = false;
+ let improved = false;
+
+ const firstScore = finalReview?.score;
+
+ // AUTOCORRECCIÓN: máximo un intento adicional
+
+ if(
+  finalReview &&
+  finalReview.classification >= 2 &&
+  finalReview.corrections.trim() &&
+  deadline - Date.now() >= 12000
+ ){
+
+  try{
+
+   const correctedPrompt = `
+Create a new scientifically accurate illustration.
+
+Original requirements:
+${imagePrompt.slice(0,3000)}
+
+Mandatory scientific corrections:
+${finalReview.corrections.slice(0,2000)}
+
+Prioritize scientific accuracy over artistic appearance.
+Respect anatomical orientation and spatial relationships.
+Do not invent anatomical structures.
+Use a professional academic textbook style.
+Do not include text, letters, labels, numbers,
+annotation arrows or leader lines.
+`;
+
+   const correctedImage = await generateImage(
+    correctedPrompt
+   );
+
+   regenerated = true;
+
+   const correctedReview = await reviewImage(
+    correctedImage
+   );
+
+   if(
+    correctedReview &&
+    (
+     correctedReview.classification <
+      finalReview.classification ||
+     (
+      correctedReview.classification ===
+       finalReview.classification &&
+      correctedReview.score > finalReview.score
+     )
+    )
+   ){
+    finalImage = correctedImage;
+    finalReview = correctedReview;
+    improved = true;
+   }
+
+  }catch(e){
+   console.warn(
+    'Autocorrección no disponible:',
+    e.name
+   );
+  }
+ }
+
+ // RESULTADO FINAL
+
+ let answer = '**Imagen generada con FLUX.2**';
+
+ if(optimized){
+  answer += '\n\nInstrucciones optimizadas previamente con Gemini.';
+ }
+
+ if(regenerated && improved){
+  answer += '\n\n**Autocorrección automática realizada.**';
+  answer += `\n\nValoración inicial de Gemini: ${firstScore}/100.`;
+  answer += `\n\nValoración final de Gemini: ${finalReview.score}/100.`;
+ }else if(regenerated){
+  answer += '\n\nSe ha generado una segunda imagen, pero no se ha podido confirmar que mejore la primera.';
+ }else if(finalReview?.classification >= 2){
+  answer += '\n\nNo se ha completado una segunda generación automática.';
+ }
+
+ if(finalReview){
+
+  const classifications = {
+   1:'SIN ERRORES EVIDENTES',
+   2:'PARCIALMENTE CORRECTA',
+   3:'INCORRECTA'
+  };
+
+  answer += '\n\n**Revisión científica de Gemini:**';
+  answer += `\n\n**Clasificación:** ${classifications[finalReview.classification]}`;
+  answer += `\n\n**Valoración orientativa:** ${finalReview.score}/100.`;
+  answer += '\n\n' + finalReview.review;
+
+  if(finalReview.classification >= 2){
+   answer += '\n\n**Advertencia:** la imagen contiene posibles errores científicos y no debe utilizarse como referencia anatómica fiable.';
+  }
+
+ }else{
+  answer += '\n\nNo se ha podido realizar la revisión científica automática.';
+ }
+
+ answer += '\n\nContrasta siempre la imagen con tus apuntes o un atlas médico de referencia.';
+
+ return reply({
+  answer,
+  image:finalImage
+ });
+
+}
  if(!env.GEMINI_API_KEY)return reply({error:'Configura GEMINI_API_KEY'},503);
  const model=p.mode==='advanced'?(env.GEMINI_ADVANCED_MODEL||env.GEMINI_MODEL||'gemini-3.8-flash'):(env.GEMINI_MODEL||'gemini-3.5-flash-lite');
  const contents=messages.slice(-20).map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:String(m.content||'').slice(0,100000)}]}));
