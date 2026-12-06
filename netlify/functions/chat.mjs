@@ -374,7 +374,7 @@ Devuelve exclusivamente JSON:
 
  }
 }
-
+if(p.mode==='image'){
  if(!env.CF_ACCOUNT_ID||!env.CF_API_TOKEN){
   return reply({error:'Configura CF_ACCOUNT_ID y CF_API_TOKEN para crear imágenes'},503);
  }
