@@ -6,3 +6,4 @@ Variables de entorno (Functions, producción): APP_PASSWORD, GEMINI_API_KEY (con
 Archivos: PDF, JPG, PNG, WEBP, DOCX, XLSX, CSV, TXT. Máximo 3 MB por archivo y ~3.9 MB de carga codificada total. DOCX/XLSX se convierten a texto en el navegador; no se conservan imágenes incrustadas. Adjuntos solo en el turno actual; el historial guarda texto y, si hay espacio local, imágenes generadas. No hay sincronización entre dispositivos. La cámara depende del navegador. Generación de imágenes por texto mediante FLUX; no edición de imágenes. Respuestas completas, sin streaming. No subir datos clínicos identificables. Las ilustraciones generadas pueden contener errores anatómicos.
 
 Pruebas: sintaxis JS comprobada; falta probar despliegue y APIs con claves reales. Bibliotecas frontend cargadas desde CDN. Uso privado; no incluye control de frecuencia ni cuentas individuales.
+Configuración de Cloudflare para generación de imágenes.
