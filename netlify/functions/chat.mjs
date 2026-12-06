@@ -81,8 +81,7 @@ No sustituyas el criterio de un profesional sanitario.
       parts: [{ text: m.content }]
     }));
 
-    const model = 'gemini-3.8-flash';
-
+const model = 'gemini-3.5-flash-lite';
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
       {
